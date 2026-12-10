@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+.vs/
+artifacts/
+*.user
+*.log
+external/WinPCK/build/
+external/WinPCK/Debug/
+external/WinPCK/Release/

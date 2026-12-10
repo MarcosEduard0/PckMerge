@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "PckMerge (interface)",
+    "Projects": [
+      {
+        "Path": "src\\PckMerge.App\\PckMerge.App.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

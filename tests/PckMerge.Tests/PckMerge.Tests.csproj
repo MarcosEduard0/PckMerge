@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PckMerge.Infrastructure/PckMerge.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/PckMerge.Worker/PckMerge.Worker.csproj" ReferenceOutputAssembly="false" />
+    <Content Include="../../native/pckdll_x64.dll" Link="pckdll_x64.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CopyWorker" AfterTargets="Build">
+    <ItemGroup><WorkerFiles Include="../../src/PckMerge.Worker/bin/$(Configuration)/$(TargetFramework)/*" /></ItemGroup>
+    <Copy SourceFiles="@(WorkerFiles)" DestinationFolder="$(OutDir)worker" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

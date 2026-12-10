@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "PckMerge (interface)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Compilar PckMerge (Debug)",
+      "program": "${workspaceFolder}/src/PckMerge.App/bin/Debug/net10.0-windows/PckMerge.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "stopAtEntry": false
+    }
+  ]
+}

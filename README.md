@@ -1,0 +1,73 @@
+# PckMerge
+
+Aplicação Windows x64 independente para preservar personalizações de arquivos PCK do Perfect World. Interface WPF em português, .NET 10, com temas claro e escuro.
+
+## Compilar e executar
+
+Requisitos: Windows x64, SDK .NET 10.0.403 (ou patch posterior compatível), Visual Studio com Desenvolvimento para desktop com C++ e Windows SDK. Para executar os binários desta distribuição, é necessário o Desktop Runtime .NET 10 x64.
+
+```powershell
+Set-Location 'C:\Users\Marcos Eduardo\Desktop\PckMerge'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Test
+./artifacts/app/Release/PckMerge.exe
+```
+
+O comando limita a política de execução ao processo de compilação; não altera a configuração do Windows. Se sua sessão já permite scripts locais, pode usar `./scripts/build.ps1 -Test`. Não existe repositório remoto publicado para o PckMerge nesta etapa. O submódulo foi obtido do checkout local do WinPCK e tem URL pública registrada em `.gitmodules` para futuras clonagens (`git clone --recurse-submodules`).
+
+Abra `PckMerge.sln` no Visual Studio 2026 e defina `PckMerge.App` como projeto de inicialização. Execute o script uma vez antes do primeiro F5 para construir a DLL nativa. Ela é copiada para o worker durante o build. `-SkipNative` reaproveita a DLL já compilada. O WinPCK original não é modificado nem usado como pasta de saída.
+
+### Depurar no Visual Studio
+
+O projeto executável é **PckMerge.App**. No Gerenciador de Soluções, clique com o botão direito nesse projeto e escolha **Definir como Projeto de Inicialização**; então pressione F5. Selecione o projeto dentro da pasta `src`, não as bibliotecas `Core`/`Infrastructure` nem o processo auxiliar `Worker`.
+
+A Solution lista a aplicação primeiro e inclui o perfil compartilhado `PckMerge (interface)` em `PckMerge.slnLaunch`. Quando o Visual Studio disponibilizar os perfis de inicialização, esse perfil também pode ser selecionado no menu ao lado do botão Iniciar. Uma escolha anterior salva na pasta `.vs` pode continuar selecionada; nesse caso, use o comando de projeto de inicialização acima, sem apagar suas configurações locais.
+
+### Depurar no VS Code
+
+Abra **a pasta PckMerge** em Arquivo > Abrir Pasta. Em Executar e Depurar, escolha **PckMerge (interface)** e pressione F5. A tarefa fornecida compila o motor e a solução em Debug antes de iniciar a interface. As extensões C# e C# Dev Kit são recomendadas em `.vscode/extensions.json`. Não abra somente um arquivo `.cs` ou a pasta de uma biblioteca para iniciar a aplicação.
+
+## Usar
+
+1. Selecione o PCK original antigo, o personalizado e o original novo, ainda sem suas alterações. As partes `.pkx`, `.pkx1` etc. devem acompanhar cada `.pck`.
+2. Clique em **Comparar pacotes**. A aplicação copia as entradas, calcula SHA-256 do conteúdo descompactado e classifica cada caminho. Data, offset e taxa de compressão não determinam igualdade.
+3. Filtre os conflitos. Selecione uma linha para visualizar as três versões. Escolha qual manter, remova explicitamente, exporte as versões ou importe uma correção. Todas as decisões são salvas na sessão.
+4. Com zero pendências, clique em **Atualizar original**. Esse clique inicia diretamente a mesclagem, sem seletor de pasta nem confirmação adicional. O resultado é gerado e validado antes de substituir o arquivo informado em **Original novo**. Um backup datado `.pck.bkp` fica ao lado dele.
+5. No próximo patch, use **Abrir ciclo gerenciado** e o `next-cycle.json` da sessão anterior. Ele carrega o backup oficial limpo como referência e uma cópia independente do resultado personalizado; informe somente o novo PCK oficial para realizar outra comparação. Essa cópia personalizada sobrevive à substituição do pacote instalado pelo atualizador do jogo. O seletor de base/personalizado aceita os backups `.pck.bkp` diretamente.
+
+Não é possível deduzir um original antigo que nunca foi salvo. O primeiro ciclo exige os três arquivos ou uma referência original confiável já disponível.
+
+Sessões, backups, importações e mensagens do worker ficam em `%LOCALAPPDATA%/PckMerge/sessions/<id>/`. Os backups dos três pacotes são criados durante **Comparar pacotes**, na subpasta `inputs`, antes da análise nativa. `session.json` permite retomar decisões. O tema e os três últimos caminhos ficam em `%LOCALAPPDATA%/PckMerge/settings.json`; os caminhos são restaurados na próxima abertura, e trocar o tema não os apaga. Ao atualizar a primeira versão, que guardava somente o tema, a aplicação recupera os caminhos da sessão mais recente disponível. Restaurar os campos não executa a comparação automaticamente. Também é possível abrir `PckMerge.exe caminho/para/session.json`.
+
+**O que acontece depois da mesclagem:** o arquivo selecionado em **Original novo** passa a conter a mesclagem. A versão anterior fica ao lado dele com nome como `interface.20261210-170412123.a1b2c3d4.pck.bkp`. O backup é um PCK integral, sem compactação adicional. A data/hora e o identificador evitam sobrescrever backups anteriores. A substituição usa um arquivo temporário no mesmo volume e a operação de troca do Windows; o backup e o resultado são conferidos por tamanho e SHA-256.
+
+O primeiro backup oficial limpo continua sendo a referência do próximo ciclo, mesmo se as decisões forem alteradas e salvas novamente. Repetir o salvamento do mesmo plano já instalado não cria outro backup. Se o arquivo de destino mudar fora do aplicativo desde a comparação, o salvamento é bloqueado e exige nova análise.
+
+## Integridade e limites desta versão
+
+- A DLL recebe somente cópias de trabalho. As entradas e os backups brutos não são abertos pelo motor nativo. Alteração inesperada durante leitura bloqueia a análise.
+- O worker roda em processo separado, com uma operação por vez. Cancelamento antes da substituição preserva o destino. Depois da troca, a conferência e a gravação do estado são finalizadas sem interrupção por cancelamento. Falhas após a troca acionam restauração a partir do backup; caso a restauração não seja possível, o erro informa a localização do backup preservado.
+- Hashes são calculados em memória, uma entrada por vez. A geração materializa somente as personalizações/importações selecionadas e usa uma cópia do original novo como ponto de partida. Remoções usam reconstrução para outra cópia.
+- Limite por entrada: **256 MiB**. O motor atual não oferece leitura incremental com offset.
+- A geração está habilitada para **PCK único** com orçamento conservador de **1,5 GiB** (tamanho do pacote oficial mais conteúdo final descompactado). Pacotes vazios e escrita multipartes ficam bloqueados até homologação adicional. A leitura multipartes é encaminhada ao motor existente, sem promessa de compatibilidade com todas as variantes.
+- Caminhos inseguros, duplicados, colisões de maiúsculas/minúsculas e conflitos arquivo/pasta são rejeitados. Renomeações são remoção + adição.
+- XML: visualização textual de UTF-8/UTF-16 e resolução por arquivo. Não há mesclagem estrutural automática. Binários podem ser escolhidos, exportados e substituídos por importação; não são exibidos como texto.
+- A prévia limita texto a 1 MiB; isso não altera os bytes exportados ou os hashes. Após um salvamento concluído, as áreas temporárias `work`, `preview` e `generation` são limpas. Os snapshots `inputs`, as importações, decisões e mensagens ficam disponíveis para retomar a sessão; sessões antigas e backups `.pck.bkp` não são apagados automaticamente.
+- Testes usam pacotes sintéticos. Compatibilidade com o `interface.pck` real de cada distribuição do jogo ainda precisa de homologação. Falhas do parser nativo são isoladas no worker, sem transformar o parser legado em um sandbox de segurança.
+
+## Testes
+
+```powershell
+dotnet run --project tests/PckMerge.Tests -c Release
+```
+
+Runner de regressão sem dependências NuGet externas: combinações de ausência/conteúdo na comparação, conflitos, caminhos inseguros, leitura de binários e arquivos vazios, exportação, importação, geração nativa, remoções, validação por hash, retomada, destino ocupado, backup alterado, tentativa de reparo, arquivo corrompido e cancelamento. Também valida substituição do original, backup integral, uso do `.pck.bkp` no próximo ciclo, repetição sem backups redundantes, limpeza dos temporários, destino modificado, bloqueado ou somente leitura. Evidências ficam em `artifacts/tests/<execucao>/`.
+
+## Arquitetura
+
+- `App`: interface WPF e estado de apresentação.
+- `Core`: regras determinísticas, catálogos, decisões e validação do plano.
+- `Infrastructure`: snapshots, histórico de sessões, exportação e execução do worker.
+- `Worker`: P/Invoke e operações sobre a DLL PCK, recebendo requisições JSON e retornando respostas em arquivos da sessão. Logs nativos não são interpretados como protocolo.
+- `external/WinPCK`: submódulo fixado no commit registrado em `native/source.json`. Não há cópia editável das rotinas PCK dentro dos projetos C#.
+
+O executável carrega a DLL privada pelo caminho absoluto do worker e verifica seu SHA-256 contra `provenance.json`. Não usa DLL encontrada na pasta do jogo nem troca a DLL da aplicação WinPCK.

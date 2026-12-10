@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PckMerge.Infrastructure/PckMerge.Infrastructure.csproj" />
+    <Content Include="../../native/pckdll_x64.dll" Link="pckdll_x64.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../native/provenance.json" Link="provenance.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
