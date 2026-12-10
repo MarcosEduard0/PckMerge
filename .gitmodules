@@ -1,0 +1,3 @@
+[submodule "winpck"]
+	path = external/WinPCK
+	url = https://github.com/MarcosEduard0/WinPCK.git
