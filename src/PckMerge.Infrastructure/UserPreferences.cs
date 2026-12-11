@@ -8,33 +8,30 @@ public sealed class UserPreferences
 {
     [JsonPropertyName("dark")] public bool Dark { get; set; }
     public InputPaths? LastInputs { get; set; }
+    public int PathsVersion { get; set; }
 }
 public static class PreferencesStore
 {
     public static UserPreferences Load(string path, string? sessionsRoot = null)
     {
         var preferences = File.Exists(path) ? Data.Load<UserPreferences>(path) : new();
-        // Migrate the first version (which stored only the theme) using session metadata.
-        // Do not open PCKs, and do not restore cleared fields once LastInputs is explicitly saved.
-        if (preferences.LastInputs is null && sessionsRoot is not null && Directory.Exists(sessionsRoot))
+        // Migrate only the obsolete backup name already stored in settings. Sessions must
+        // never choose or replace the user's inputs when the application starts.
+        if (preferences.PathsVersion == 0)
         {
-            var sessions = Directory.EnumerateDirectories(sessionsRoot).Select(x => Path.Combine(x, "session.json"))
-                .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc);
-            foreach (var sessionPath in sessions)
-            {
-                try
-                {
-                    var session = Data.Load<Session>(sessionPath);
-                    if (string.IsNullOrWhiteSpace(session.Base.OriginalPath) || string.IsNullOrWhiteSpace(session.Custom.OriginalPath) ||
-                        string.IsNullOrWhiteSpace(session.Official.OriginalPath)) continue;
-                    preferences.LastInputs = new(session.Base.OriginalPath, session.Custom.OriginalPath, session.Official.OriginalPath);
-                    break;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-                { System.Diagnostics.Debug.WriteLine(ex); }
-            }
+            if (preferences.LastInputs is { } inputs) preferences.LastInputs = NormalizeBackup(inputs);
+            preferences.PathsVersion = 1;
         }
         return preferences;
+    }
+    public static InputPaths NormalizeBackup(InputPaths inputs)
+    {
+        if (string.IsNullOrWhiteSpace(inputs.Base) || string.IsNullOrWhiteSpace(inputs.Official)) return inputs;
+        var target = Path.GetFullPath(inputs.Official);
+        var stem = Path.ChangeExtension(target, null);
+        var dated = "^" + System.Text.RegularExpressions.Regex.Escape(stem) + @"\.\d{8}-\d{9}\.[a-fA-F0-9]{8}\.pck\.bkp$";
+        return System.Text.RegularExpressions.Regex.IsMatch(Path.GetFullPath(inputs.Base), dated, System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            ? inputs with { Base = target + ".bkp" } : inputs;
     }
     public static void Save(string path, UserPreferences preferences)
     {

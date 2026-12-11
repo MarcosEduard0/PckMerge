@@ -15,6 +15,7 @@ public partial class MainWindow : Window
 {
     readonly MainViewModel model = new();
     readonly MergeService service = new(new WorkerClient(Path.Combine(AppContext.BaseDirectory, "worker", "PckMerge.Worker.exe")));
+    readonly RollingReferences references;
     CancellationTokenSource? operation;
     CancellationTokenSource? preview;
     ICollectionView? view;
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer pathSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     public MainWindow()
     {
+        references = new(service);
         InitializeComponent(); DataContext = model; UpdateThemeCaption();
         pathSaveTimer.Tick += (_, _) => { pathSaveTimer.Stop(); SavePaths(); };
         if (((App)Application.Current).Preferences.LastInputs is { } last)
@@ -40,8 +42,13 @@ public partial class MainWindow : Window
             {
                 var session = MergeService.Load(args[1]);
                 foreach (var package in new[] { session.Base, session.Custom, session.Official }) await PackageFiles.Verify(package, ct);
+                var inputs = PreferencesStore.NormalizeBackup(RollingReferences.VisibleInputs(session));
+                assigningInputs = true;
+                BasePath.Text = inputs.Base; CustomPath.Text = inputs.Custom; OfficialPath.Text = inputs.Official;
+                assigningInputs = false;
                 BindSession(session);
             });
+            else if (!string.IsNullOrWhiteSpace(OfficialPath.Text)) await Run(async ct => await RestoreReference(ct));
         };
         Closing += (_, e) =>
         {
@@ -61,14 +68,11 @@ public partial class MainWindow : Window
     void BindSession(Session session)
     {
         preview?.Cancel(); model.Session = session;
-        assigningInputs = true;
-        BasePath.Text = session.Base.OriginalPath; CustomPath.Text = session.Custom.OriginalPath; OfficialPath.Text = session.Official.OriginalPath;
-        assigningInputs = false;
         SavePaths();
         Files.ItemsSource = session.Items; view = CollectionViewSource.GetDefaultView(Files.ItemsSource);
         view.Filter = FilterItem; EmptyHint.Visibility = Visibility.Collapsed;
         model.Status = session.Pending == 0
-            ? "Próxima etapa: Atualizar original. Um backup datado será criado na mesma pasta antes da substituição."
+            ? "Próxima etapa: Atualizar original. O backup .pck.bkp e a referência serão atualizados automaticamente."
             : $"Resolva os {session.Pending} conflitos pendentes para liberar Atualizar original. Backups: {session.Directory}";
     }
     bool FilterItem(object value)
@@ -86,10 +90,21 @@ public partial class MainWindow : Window
         if (!inputsReady || assigningInputs) return;
         pathSaveTimer.Stop(); pathSaveTimer.Start();
         if (model.Session is null) return;
+        ClearComparison();
+        model.Status = "Entradas alteradas. Clique em Comparar pacotes. A referência válida permanece preservada.";
+    }
+    void ClearComparison()
+    {
         preview?.Cancel(); model.Session = null; Files.ItemsSource = null; view = null;
         BasePreview.Text = CustomPreview.Text = OfficialPreview.Text = "";
         EmptyHint.Visibility = Visibility.Visible;
-        model.Status = "Entradas alteradas. Clique em Comparar pacotes para analisar os novos arquivos. A sessão anterior permanece salva.";
+    }
+    async Task RestoreReference(CancellationToken ct)
+    {
+        var pending = await references.Resume(OfficialPath.Text, ct);
+        var selected = new InputPaths(BasePath.Text, CustomPath.Text, OfficialPath.Text);
+        if (pending is not null && pending.State != "Validada e instalada" &&
+            PreferencesStore.NormalizeBackup(RollingReferences.VisibleInputs(pending)) == selected) BindSession(pending);
     }
     void SavePaths()
     {
@@ -98,47 +113,19 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { model.Status = "Não foi possível memorizar os caminhos: " + ex.Message; }
     }
-    void Browse_Click(object sender, RoutedEventArgs e)
+    async void Browse_Click(object sender, RoutedEventArgs e)
     {
         var target = ((Button)sender).Tag as string;
         var dialog = new OpenFileDialog { Filter = target == "official" ? "Pacotes PCK|*.pck" : "Pacotes PCK e backups|*.pck;*.pck.bkp", CheckFileExists = true };
         if (dialog.ShowDialog(this) != true) return;
         (target == "base" ? BasePath : target == "custom" ? CustomPath : OfficialPath).Text = dialog.FileName;
+        if (target == "official") await Run(RestoreReference);
     }
     async void Analyze_Click(object sender, RoutedEventArgs e) => await Run(async ct =>
     {
         pathSaveTimer.Stop(); SavePaths();
-        foreach (var path in new[] { BasePath.Text, CustomPath.Text, OfficialPath.Text }) PackageFiles.Find(path);
         var progress = new Progress<string>(text => model.Status = text);
-        BindSession(await service.Analyze(BasePath.Text, CustomPath.Text, OfficialPath.Text, progress, ct));
-    });
-    async void Open_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog { Filter = "Sessão PckMerge (session.json)|session.json", InitialDirectory = MergeService.DefaultRoot };
-        if (dialog.ShowDialog(this) == true) await Run(async ct =>
-        {
-            var session = MergeService.Load(dialog.FileName);
-            foreach (var package in new[] { session.Base, session.Custom, session.Official }) await PackageFiles.Verify(package, ct);
-            BindSession(session);
-        });
-    }
-    async void Cycle_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog { Filter = "Próximo ciclo (next-cycle.json)|next-cycle.json", InitialDirectory = MergeService.DefaultRoot };
-        if (dialog.ShowDialog(this) != true) return;
-        await Run(ct =>
-        {
-            var cycle = Data.Load<NextCycle>(dialog.FileName);
-            if (!File.Exists(cycle.Baseline) || !File.Exists(cycle.Custom)) throw new FileNotFoundException("A referência ou o resultado do ciclo anterior não está disponível.");
-            BasePath.Text = cycle.Baseline; CustomPath.Text = cycle.Custom; OfficialPath.Text = "";
-            model.Status = "Referência e personalizado carregados. Selecione o original novo e clique em Comparar pacotes.";
-            return Task.CompletedTask;
-        });
-    }
-    async void Save_Click(object sender, RoutedEventArgs e) => await Run(ct =>
-    {
-        if (model.Session is null) throw new InvalidOperationException("Abra uma comparação primeiro.");
-        MergeService.Save(model.Session); model.Status = "Decisões salvas na sessão."; return Task.CompletedTask;
+        BindSession(await references.Analyze(BasePath.Text, CustomPath.Text, OfficialPath.Text, progress, ct));
     });
     async void Generate_Click(object sender, RoutedEventArgs e)
     {
@@ -147,8 +134,10 @@ public partial class MainWindow : Window
         {
             MergePlanner.Expected(model.Session);
             model.Status = "Preparando backup, mesclando personalizações e validando a atualização do original…";
-            await service.SaveInPlace(model.Session, ct);
-            model.Status = "Original atualizado com sucesso. Backup: " + model.Session.BackupPath;
+            var applied = model.Session;
+            await references.Apply(applied, ct);
+            ClearComparison(); SavePaths();
+            model.Status = "Original e referência atualizados. Backup fixo: " + applied.BackupPath;
         });
     }
     async void Resolve_Click(object sender, RoutedEventArgs e) => await Run(ct =>
@@ -167,7 +156,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true) await Run(async ct =>
         {
             await MergeService.Import(model.Session, item, dialog.FileName, ct); view?.Refresh(); model.Refresh();
-            model.Status = "Correção importada e preservada na sessão.";
+            model.Status = "Correção importada e preservada no registro de trabalho.";
         });
     }
     async void Export_Click(object sender, RoutedEventArgs e)

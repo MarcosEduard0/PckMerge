@@ -28,19 +28,25 @@ Abra **a pasta PckMerge** em Arquivo > Abrir Pasta. Em Executar e Depurar, escol
 
 ## Usar
 
-1. Selecione o PCK original antigo, o personalizado e o original novo, ainda sem suas alterações. As partes `.pkx`, `.pkx1` etc. devem acompanhar cada `.pck`.
+1. No primeiro uso de um PCK, selecione o original antigo, o personalizado e o original novo, ainda sem suas alterações. Os caminhos escolhidos permanecem na tela e são lembrados ao reabrir. As partes `.pkx`, `.pkx1` etc. devem acompanhar cada `.pck`.
 2. Clique em **Comparar pacotes**. A aplicação copia as entradas, calcula SHA-256 do conteúdo descompactado e classifica cada caminho. Data, offset e taxa de compressão não determinam igualdade.
-3. Filtre os conflitos. Selecione uma linha para visualizar as três versões. Escolha qual manter, remova explicitamente, exporte as versões ou importe uma correção. Todas as decisões são salvas na sessão.
-4. Com zero pendências, clique em **Atualizar original**. Esse clique inicia diretamente a mesclagem, sem seletor de pasta nem confirmação adicional. O resultado é gerado e validado antes de substituir o arquivo informado em **Original novo**. Um backup datado `.pck.bkp` fica ao lado dele.
-5. No próximo patch, use **Abrir ciclo gerenciado** e o `next-cycle.json` da sessão anterior. Ele carrega o backup oficial limpo como referência e uma cópia independente do resultado personalizado; informe somente o novo PCK oficial para realizar outra comparação. Essa cópia personalizada sobrevive à substituição do pacote instalado pelo atualizador do jogo. O seletor de base/personalizado aceita os backups `.pck.bkp` diretamente.
+3. Filtre os conflitos. Selecione uma linha para visualizar as três versões. Escolha qual manter, remova explicitamente, exporte as versões ou importe uma correção. As decisões são salvas automaticamente.
+4. Com zero pendências, clique em **Atualizar original**. Esse clique inicia diretamente a mesclagem, sem seletor de pasta nem confirmação adicional. O resultado é gerado e validado antes de substituir **Original novo**. O backup fica sempre no mesmo caminho: por exemplo, `interfaces.pck.bkp`.
+5. Na próxima atualização do jogo, abra o aplicativo e clique em **Comparar pacotes**. A referência limpa e o personalizado anterior já estarão selecionados. Não é necessário abrir, criar ou escolher sessões. Se quiser mudar as personalizações, selecione outro PCK no campo Personalizado.
 
 Não é possível deduzir um original antigo que nunca foi salvo. O primeiro ciclo exige os três arquivos ou uma referência original confiável já disponível.
 
-Sessões, backups, importações e mensagens do worker ficam em `%LOCALAPPDATA%/PckMerge/sessions/<id>/`. Os backups dos três pacotes são criados durante **Comparar pacotes**, na subpasta `inputs`, antes da análise nativa. `session.json` permite retomar decisões. O tema e os três últimos caminhos ficam em `%LOCALAPPDATA%/PckMerge/settings.json`; os caminhos são restaurados na próxima abertura, e trocar o tema não os apaga. Ao atualizar a primeira versão, que guardava somente o tema, a aplicação recupera os caminhos da sessão mais recente disponível. Restaurar os campos não executa a comparação automaticamente. Também é possível abrir `PckMerge.exe caminho/para/session.json`.
+Existe uma única referência ativa por caminho de PCK em `%LOCALAPPDATA%/PckMerge/references/<identificador>/reference.json`. Ela guarda o original limpo e o último personalizado, independentemente do arquivo que o atualizador do jogo substitui. Uma comparação pendente é restaurada ao reabrir o programa, desde que o destino ainda corresponda à análise. Os botões de sessões foram removidos.
 
-**O que acontece depois da mesclagem:** o arquivo selecionado em **Original novo** passa a conter a mesclagem. A versão anterior fica ao lado dele com nome como `interface.20261210-170412123.a1b2c3d4.pck.bkp`. O backup é um PCK integral, sem compactação adicional. A data/hora e o identificador evitam sobrescrever backups anteriores. A substituição usa um arquivo temporário no mesmo volume e a operação de troca do Windows; o backup e o resultado são conferidos por tamanho e SHA-256.
+As pastas internas `ref0`/`ref1` são usadas somente para segurança; seus caminhos não substituem os arquivos selecionados nos campos. A comparação resolve automaticamente a última referência salva. Se o conteúdo do arquivo personalizado escolhido mudar no mesmo caminho, a nova versão é lida ao comparar. Se esse arquivo não existir mais, a cópia personalizada já salva continua disponível. A interface memoriza os campos em `settings.json`; registros antigos não escolhem nem substituem esses caminhos ao abrir, comparar ou atualizar. Uma migração única corrige o nome datado do backup do mesmo PCK para `arquivo.pck.bkp`.
 
-O primeiro backup oficial limpo continua sendo a referência do próximo ciclo, mesmo se as decisões forem alteradas e salvas novamente. Repetir o salvamento do mesmo plano já instalado não cria outro backup. Se o arquivo de destino mudar fora do aplicativo desde a comparação, o salvamento é bloqueado e exige nova análise.
+O original e o personalizado só avançam após uma mesclagem validada e aplicada. Duas posições internas de referência e duas áreas de trabalho são reutilizadas para evitar perda por falha; são áreas limitadas de segurança, sem histórico crescente de sessões. Dados temporários e resultados intermediários são removidos após publicação. Um registro de transação permite concluir ou reconhecer uma aplicação interrompida.
+
+O tema e os últimos caminhos continuam em `%LOCALAPPDATA%/PckMerge/settings.json`. Registros antigos em `sessions/` não são apagados automaticamente; quando os arquivos da última aplicação antiga ainda podem ser verificados, a referência é migrada para o novo formato. Também é possível abrir um `session.json` antigo pela linha de comando para compatibilidade, sem controles de sessão na interface.
+
+**O que acontece depois da mesclagem:** o arquivo selecionado em **Original novo** passa a conter a mesclagem. O backup fixo `.pck.bkp` recebe o original limpo dessa atualização. Nas próximas versões oficiais ele é atualizado; ao repetir a aplicação na mesma versão, ele continua limpo e não é substituído por um pacote personalizado. Uma cópia temporária oculta permite desfazer uma troca incompleta e é removida após a publicação segura. O fluxo normal não cria backups com data. Backups datados que já existiam antes desta versão são preservados.
+
+É um funcionamento semelhante a uma referência atual do Git: original limpo + personalizado + pacote atual. Não implementa commits, branches ou histórico ilimitado. Repetir o mesmo plano é idempotente; mudar decisões na mesma versão mantém a base limpa. Se o destino mudar fora do aplicativo desde a comparação, é necessário comparar novamente.
 
 ## Integridade e limites desta versão
 
@@ -51,7 +57,7 @@ O primeiro backup oficial limpo continua sendo a referência do próximo ciclo, 
 - A geração está habilitada para **PCK único** com orçamento conservador de **1,5 GiB** (tamanho do pacote oficial mais conteúdo final descompactado). Pacotes vazios e escrita multipartes ficam bloqueados até homologação adicional. A leitura multipartes é encaminhada ao motor existente, sem promessa de compatibilidade com todas as variantes.
 - Caminhos inseguros, duplicados, colisões de maiúsculas/minúsculas e conflitos arquivo/pasta são rejeitados. Renomeações são remoção + adição.
 - XML: visualização textual de UTF-8/UTF-16 e resolução por arquivo. Não há mesclagem estrutural automática. Binários podem ser escolhidos, exportados e substituídos por importação; não são exibidos como texto.
-- A prévia limita texto a 1 MiB; isso não altera os bytes exportados ou os hashes. Após um salvamento concluído, as áreas temporárias `work`, `preview` e `generation` são limpas. Os snapshots `inputs`, as importações, decisões e mensagens ficam disponíveis para retomar a sessão; sessões antigas e backups `.pck.bkp` não são apagados automaticamente.
+- A prévia limita texto a 1 MiB; isso não altera os bytes exportados ou os hashes. As áreas de trabalho são limitadas e reutilizadas. Uma trava por PCK impede operações concorrentes, e comparações antigas de outra janela não podem atualizar o destino. Referências de PCKs diferentes permanecem independentes.
 - Testes usam pacotes sintéticos. Compatibilidade com o `interface.pck` real de cada distribuição do jogo ainda precisa de homologação. Falhas do parser nativo são isoladas no worker, sem transformar o parser legado em um sandbox de segurança.
 
 ## Testes
@@ -66,7 +72,7 @@ Runner de regressão sem dependências NuGet externas: combinações de ausênci
 
 - `App`: interface WPF e estado de apresentação.
 - `Core`: regras determinísticas, catálogos, decisões e validação do plano.
-- `Infrastructure`: snapshots, histórico de sessões, exportação e execução do worker.
+- `Infrastructure`: referência contínua, snapshots de segurança, atualização no lugar e execução do worker.
 - `Worker`: P/Invoke e operações sobre a DLL PCK, recebendo requisições JSON e retornando respostas em arquivos da sessão. Logs nativos não são interpretados como protocolo.
 - `external/WinPCK`: submódulo fixado no commit registrado em `native/source.json`. Não há cópia editável das rotinas PCK dentro dos projetos C#.
 

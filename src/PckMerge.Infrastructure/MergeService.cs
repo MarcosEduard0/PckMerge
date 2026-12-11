@@ -23,10 +23,10 @@ public sealed class MergeService(WorkerClient worker)
         return session;
     }
     public async Task<Session> Analyze(string baseline, string custom, string official, IProgress<string>? progress = null,
-        CancellationToken cancellation = default, string? sessionsRoot = null)
+        CancellationToken cancellation = default, string? sessionsRoot = null, string? workspace = null)
     {
         var session = new Session();
-        session.Directory = Path.GetFullPath(Path.Combine(sessionsRoot ?? DefaultRoot, session.Id));
+        session.Directory = Path.GetFullPath(workspace ?? Path.Combine(sessionsRoot ?? DefaultRoot, session.Id));
         Directory.CreateDirectory(session.Directory);
         try
         {
@@ -120,7 +120,9 @@ public sealed class MergeService(WorkerClient worker)
         var folder = Path.GetDirectoryName(target)!;
         var id = Guid.NewGuid().ToString("N");
         var staged = Path.Combine(folder, $".{Path.GetFileName(target)}.{id}.tmp");
-        var backup = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(target)}.{DateTime.Now:yyyyMMdd-HHmmssfff}.{id[..8]}.pck.bkp");
+        var backup = session.ReferenceRoot is not null
+            ? Path.Combine(folder, $".{Path.GetFileName(target)}.{id}.rollback.pck")
+            : Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(target)}.{DateTime.Now:yyyyMMdd-HHmmssfff}.{id[..8]}.pck.bkp");
         var priorResult = session.ResultPath;
         var priorParts = session.ResultParts;
         var priorBackup = session.BackupPath;
@@ -154,6 +156,8 @@ public sealed class MergeService(WorkerClient worker)
                 throw new IOException("A cópia preparada para instalação diverge do resultado validado.");
             await CheckFile(target, before, cancellation);
             cancellation.ThrowIfCancellationRequested();
+            if (session.ReferenceRoot is not null)
+                RollingReferences.RecordInstall(session, backup, before, validated.Parts, personalized, manifestHash);
             // Same directory/volume: Windows preserves the old target as the backup during replacement.
             if (File.Exists(backup)) throw new IOException("O nome do backup já existe. Nenhum arquivo foi substituído.");
             File.Replace(staged, target, backup);
@@ -203,7 +207,7 @@ public sealed class MergeService(WorkerClient worker)
         CleanTemporaryData(session);
         return target;
     }
-    static void CleanTemporaryData(Session session)
+    internal static void CleanTemporaryData(Session session)
     {
         // Only disposable worker data; raw snapshots/imports remain available for session recovery.
         foreach (var name in new[] { "work", "preview", "generation" })

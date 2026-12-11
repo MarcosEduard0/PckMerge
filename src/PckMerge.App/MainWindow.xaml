@@ -12,16 +12,17 @@
   <Grid Grid.Row="1" IsEnabled="{Binding Ready}">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
    <Border Style="{StaticResource Card}" Margin="0,8,8,0"><StackPanel>
-    <TextBlock Text="①  Original antigo" FontWeight="SemiBold" FontSize="16"/>
-    <TextBlock Text="Referência original, antes das personalizações" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,9"/>
+    <TextBlock Text="①  Referência original" FontWeight="SemiBold" FontSize="16"/>
+    <TextBlock Text="Atualizada automaticamente a cada ciclo concluído" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,9"/>
     <DockPanel><Button Content="…" DockPanel.Dock="Right" Tag="base" Click="Browse_Click" Margin="8,0,0,0"/>
      <TextBox x:Name="BasePath" TextChanged="Input_Changed" AutomationProperties.AutomationId="BasePath" ToolTip="Arquivo .pck original antigo ou backup .pck.bkp"/></DockPanel>
    </StackPanel></Border>
    <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0,8,8,0"><StackPanel>
     <TextBlock Text="②  Personalizado" FontWeight="SemiBold" FontSize="16" Foreground="#3287EC"/>
-    <TextBlock Text="Pacote que contém as suas modificações" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,9"/>
+    <TextBlock Text="Último personalizado salvo, ou selecione suas mudanças" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,9"/>
     <DockPanel><Button Content="…" DockPanel.Dock="Right" Tag="custom" Click="Browse_Click" Margin="8,0,0,0"/>
-     <TextBox x:Name="CustomPath" TextChanged="Input_Changed" AutomationProperties.AutomationId="CustomPath"/></DockPanel>
+     <TextBox x:Name="CustomPath" TextChanged="Input_Changed" AutomationProperties.AutomationId="CustomPath"
+      ToolTip="O caminho escolhido é mantido. Usamos as personalizações salvas; novas alterações neste arquivo são detectadas ao comparar."/></DockPanel>
    </StackPanel></Border>
    <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0,8,0,0"><StackPanel>
     <TextBlock Text="③  Original novo" FontWeight="SemiBold" FontSize="16" Foreground="#259A62"/>
@@ -33,10 +34,9 @@
   <DockPanel Grid.Row="2" Margin="0,12,0,5">
    <StackPanel Orientation="Horizontal" IsEnabled="{Binding Ready}">
     <Button Content="Comparar pacotes" AutomationProperties.AutomationId="Analyze" Click="Analyze_Click" Background="#086CD9" Foreground="White"/>
-    <Button Content="Abrir sessão" Click="Open_Click"/><Button Content="Abrir ciclo gerenciado" Click="Cycle_Click"/>
-    <Button Content="Salvar decisões" Click="Save_Click"/><Button Content="Atualizar original" Click="Generate_Click"
+    <Button Content="Atualizar original" Click="Generate_Click"
      IsEnabled="{Binding CanMerge}" Background="#086CD9" Foreground="White" AutomationProperties.AutomationId="Merge"
-     ToolTip="Faz backup datado do Original novo, valida a mesclagem e atualiza esse arquivo no mesmo caminho, sem pedir pasta de saída."/>
+     ToolTip="Aplica com backup fixo .pck.bkp e atualiza automaticamente a referência deste PCK, sem pedir pasta ou criar sessões para gerenciar."/>
    </StackPanel><TextBlock Text="{Binding Summary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
   </DockPanel>
   <DockPanel Grid.Row="3" Margin="0,0,0,8"><ComboBox x:Name="Filter" Width="185" DockPanel.Dock="Right" SelectionChanged="Filter_Changed" SelectedIndex="0" Margin="8,0,0,0">

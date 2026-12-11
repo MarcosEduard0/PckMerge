@@ -47,6 +47,9 @@ public sealed class Session
     public Package Base { get; set; } = new();
     public Package Custom { get; set; } = new();
     public Package Official { get; set; } = new();
+    // User-selected sources are distinct from the rotating, immutable working snapshots.
+    public Package? BaseSource { get; set; }
+    public Package? CustomSource { get; set; }
     public List<MergeItem> Items { get; set; } = [];
     public string State { get; set; } = "Criada";
     public string? ResultPath { get; set; }
@@ -55,6 +58,7 @@ public sealed class Session
     public string? InstalledManifestHash { get; set; }
     public List<Part> ResultParts { get; set; } = [];
     public string? PersonalizedSnapshotPath { get; set; }
+    public string? ReferenceRoot { get; set; }
     public int Pending => Items.Count(x => x.Choice == Choice.Pending);
 }
 public sealed class WorkerRequest

@@ -198,9 +198,121 @@ Check(!Directory.GetFiles(Path.GetDirectoryName(pendingCopy.SnapshotPath)!, "*.b
 for (var i = 0; i < inputs.Length; i++) Check(await Data.HashFile(inputs[i]) == before[i], "in-place tests leave all unrelated source packages intact " + i);
 
 var preferencesFile = Path.Combine(root, "preferences.json");
+// Continuous per-target reference: bounded work slots, fixed backup and automatic next-cycle inputs.
+var rollingTarget = (await PackageFiles.Copy(official, Path.Combine(root, "continuous"))).SnapshotPath;
+var rollingRoot = Path.Combine(root, "references");
+var rolling = new RollingReferences(service, rollingRoot);
+var cycle1 = await rolling.Analyze(baseline, custom, rollingTarget);
+foreach (var item in cycle1.Items.Where(x => x.Choice == Choice.Pending)) item.Choice = Choice.Custom;
+MergeService.Save(cycle1);
+await rolling.Apply(cycle1);
+var profile = rolling.Profile(rollingTarget);
+var fixedBackup = rollingTarget + ".bkp";
+Check(File.Exists(fixedBackup) && await Data.HashFile(fixedBackup) == before[2], "continuous reference uses a fixed pristine backup filename");
+Check(Directory.GetFiles(Path.GetDirectoryName(rollingTarget)!, "*.pck.bkp").Length == 1, "continuous updates do not accumulate dated backups");
+var inputs1 = (await rolling.Inputs(rollingTarget))!;
+var selected1 = (await rolling.SelectedInputs(rollingTarget))!;
+Check(selected1 == new InputPaths(baseline, custom, rollingTarget), "displayed paths stay at user-selected sources after first update");
+Check(RollingReferences.VisibleInputs((await rolling.Resume(rollingTarget))!) == selected1, "reopening comparison preserves visible source paths");
+Check(await Data.HashFile(inputs1.Custom) == await Data.HashFile(rollingTarget), "continuous reference retains personalized result independently");
+Check((await rolling.Resume(rollingTarget)) is not null, "continuous comparison is resumed automatically");
+var patch2 = new Dictionary<string, byte[]>(updated) { ["game.cfg"] = B("official patch two"), ["patch-two.data"] = B("new official content") };
+var nextOfficial = Create("next-official", patch2);
+File.Copy(nextOfficial, rollingTarget, true);
+Check((await rolling.Resume(rollingTarget)) is null, "new game update does not display a stale comparison");
+var cycle2 = await rolling.Analyze(inputs1.Base, inputs1.Custom, rollingTarget);
+Check(cycle2.Pending == 0, "next cycle uses previous clean and personalized references automatically");
+var expected2 = MergePlanner.Expected(cycle2);
+await rolling.Apply(cycle2);
+Check(await Data.HashFile(fixedBackup) == await Data.HashFile(nextOfficial), "fixed backup advances to new official version");
+var inputs2 = (await rolling.Inputs(rollingTarget))!;
+Check(await rolling.SelectedInputs(rollingTarget) == selected1, "rotating reference slots never change displayed source paths");
+Check(await Data.HashFile(inputs2.Base) == await Data.HashFile(nextOfficial), "active original reference advances only after apply");
+Check(await Data.HashFile(inputs2.Custom) == await Data.HashFile(rollingTarget), "active personalized reference advances after apply");
+var catalog2 = await service.Analyze(baseline, custom, rollingTarget, sessionsRoot: Path.Combine(root, "continuous-check"));
+MergePlanner.Validate(expected2, catalog2.Official);
+Check(true, "second continuous result preserves both official update and personalizations");
+var installed2 = await Data.HashFile(rollingTarget);
+var sameCycle = await rolling.Analyze(selected1.Base, selected1.Custom, rollingTarget);
+Check(RollingReferences.VisibleInputs(sameCycle) == selected1, "comparing again does not replace display paths with internal snapshots");
+Check(sameCycle.Base.Parts[0].Sha256 == await Data.HashFile(nextOfficial), "stable displayed baseline still resolves to the newest clean reference");
+Check(sameCycle.Custom.Parts[0].Sha256 == installed2, "stable displayed custom path resolves to last merged personalizations");
+await rolling.Apply(sameCycle);
+Check(await Data.HashFile(fixedBackup) == await Data.HashFile(nextOfficial) && await Data.HashFile(rollingTarget) == installed2,
+    "repeating compare and apply on personalized package never replaces clean backup with personalized bytes");
+var extraCorrection = Path.Combine(root, "new-personalization.cfg"); await File.WriteAllTextAsync(extraCorrection, "extra user change");
+await MergeService.Import(sameCycle, sameCycle.Items.Single(x => x.Path.EndsWith("/mine.cfg")), extraCorrection);
+await rolling.Apply(sameCycle);
+Check(await Data.HashFile(rollingTarget) != installed2 && await Data.HashFile(fixedBackup) == await Data.HashFile(nextOfficial),
+    "additional changes in same game version keep original clean reference");
+Check(Directory.GetDirectories(profile).All(x => new[] { "draft0", "draft1", "ref0", "ref1" }.Contains(Path.GetFileName(x))),
+    "continuous reference uses only bounded reusable slots");
+var referenceHash = await Data.HashFile(Path.Combine(profile, "reference.json"));
+using (var cancelReference = new CancellationTokenSource())
+{
+    cancelReference.Cancel();
+    await Throws(() => rolling.Analyze(inputs2.Base, inputs2.Custom, rollingTarget, ct: cancelReference.Token), "canceled comparison does not advance reference");
+}
+await Throws(() => rolling.Analyze(Path.Combine(root, "missing.pck"), custom, rollingTarget), "failed comparison preserves active reference");
+Check(await Data.HashFile(Path.Combine(profile, "reference.json")) == referenceHash, "failed and canceled comparisons preserve reference metadata");
+var activeInputs = (await rolling.Inputs(rollingTarget))!;
+var interrupted = await rolling.Analyze(activeInputs.Base, activeInputs.Custom, rollingTarget);
+await MergeService.Import(interrupted, interrupted.Items.Single(x => x.Path.EndsWith("/mine.cfg")), imported);
+await service.SaveInPlace(interrupted); // Simulate exit after file installation, before reference publication.
+Check(interrupted.BackupPath!.EndsWith(".rollback.pck") && Directory.GetFiles(Path.GetDirectoryName(rollingTarget)!, "*.pck.bkp").Length == 1,
+    "continuous installation never creates a dated backup even before reference publication");
+Check(File.Exists(Path.Combine(profile, "pending.json")), "continuous install records a recovery transaction before replacement");
+var reopened = new RollingReferences(service, rollingRoot);
+Check(await reopened.Resume(rollingTarget) is not null && !File.Exists(Path.Combine(profile, "pending.json")), "restart completes verified interrupted reference publication");
+var recoveredInputs = (await reopened.Inputs(rollingTarget))!;
+Check(await Data.HashFile(recoveredInputs.Custom) == await Data.HashFile(rollingTarget), "recovered reference matches installed package");
+var lockedCycle = await reopened.Analyze(recoveredInputs.Base, recoveredInputs.Custom, rollingTarget);
+await MergeService.Import(lockedCycle, lockedCycle.Items.Single(x => x.Path.EndsWith("/mine.cfg")), extraCorrection);
+var beforeFailedReference = await Data.HashFile(Path.Combine(profile, "reference.json"));
+var beforeLockedTarget = await Data.HashFile(rollingTarget);
+using (var held = new FileStream(rollingTarget, FileMode.Open, FileAccess.Read, FileShare.Read))
+    await Throws(() => reopened.Apply(lockedCycle), "locked destination cannot advance continuous reference");
+await reopened.Inputs(rollingTarget); // Recover a transaction that never committed.
+Check(await Data.HashFile(Path.Combine(profile, "reference.json")) == beforeFailedReference && await Data.HashFile(rollingTarget) == beforeLockedTarget,
+    "failed replacement preserves target and previous active reference");
+var stale = lockedCycle;
+await reopened.Analyze(recoveredInputs.Base, recoveredInputs.Custom, rollingTarget);
+await Throws(() => reopened.Apply(stale), "stale comparison from another window cannot overwrite newer working state");
+var anotherTarget = (await PackageFiles.Copy(official, Path.Combine(root, "another-game"))).SnapshotPath;
+await rolling.Analyze(baseline, custom, anotherTarget);
+Check(rolling.Profile(anotherTarget) != profile && Directory.GetDirectories(rollingRoot).Length == 2, "different PCK paths have separate continuous references");
+
+// The source file can be edited in place without changing its path. Detect its content change.
+var selectedTarget = (await PackageFiles.Copy(official, Path.Combine(root, "selected-paths"))).SnapshotPath;
+var selectedCustom = (await PackageFiles.Copy(custom, Path.Combine(root, "selected-custom"))).SnapshotPath;
+var selectedCycle = await rolling.Analyze(baseline, selectedCustom, selectedTarget);
+foreach (var item in selectedCycle.Items.Where(x => x.Choice == Choice.Pending)) item.Choice = Choice.Custom;
+MergeService.Save(selectedCycle); await rolling.Apply(selectedCycle);
+var newCustom = Create("edited-source", new Dictionary<string, byte[]>(mine) { ["mine.cfg"] = B("changed in same selected file") });
+File.Copy(newCustom, selectedCustom, true);
+var editedCycle = await rolling.Analyze(baseline, selectedCustom, selectedTarget);
+Check(editedCycle.Custom.Parts[0].Sha256 == await Data.HashFile(newCustom), "editing custom source in same path uses the changed file rather than old saved copy");
+Check(RollingReferences.VisibleInputs(editedCycle).Custom == selectedCustom, "edited source retains its displayed path");
+// Migrate old references that did not retain display provenance, without touching source files.
+var selectedProfile = rolling.Profile(selectedTarget);
+var selectedState = Data.Load<ReferenceState>(Path.Combine(selectedProfile, "reference.json"));
+var pairFile = Path.Combine(selectedProfile, "ref" + selectedState.Active, "pair.json");
+var oldPair = Data.Load<ReferencePair>(pairFile); oldPair.BaseSource = oldPair.CustomSource = null; Data.Save(pairFile, oldPair);
+foreach (var draft in Directory.GetDirectories(selectedProfile, "draft*"))
+{
+    var file = Path.Combine(draft, "session.json"); var oldSession = MergeService.Load(file);
+    oldSession.BaseSource = oldSession.CustomSource = null; MergeService.Save(oldSession);
+}
+var recoveredSelection = (await rolling.SelectedInputs(selectedTarget))!;
+Check(recoveredSelection.Base == baseline && recoveredSelection.Custom == selectedCustom, "old reference metadata recovers external display paths");
+File.Delete(selectedCustom);
+var missingSourceCycle = await rolling.Analyze(recoveredSelection.Base, recoveredSelection.Custom, selectedTarget);
+Check(missingSourceCycle.Custom.Parts[0].Sha256 == oldPair.Personalized.Parts[0].Sha256, "missing external custom source falls back to verified saved personalizations");
+Check(RollingReferences.VisibleInputs(missingSourceCycle).Custom == selectedCustom, "missing source does not make internal paths appear in UI");
+
 await File.WriteAllTextAsync(preferencesFile, "{\"dark\":true}");
 var migrated = PreferencesStore.Load(preferencesFile, Path.Combine(root, "ui"));
-Check(migrated.Dark && migrated.LastInputs == new InputPaths(baseline, custom, official), "legacy theme settings recover paths from last session");
+Check(migrated.Dark && migrated.LastInputs is null, "theme-only settings never choose input paths from old sessions");
 migrated.LastInputs = new("C:\\Pacotes antigos\\original.pck", "D:\\Tradução\\personalizado.pck", "C:\\Jogo\\novo.pck");
 PreferencesStore.Save(preferencesFile, migrated);
 var restored = PreferencesStore.Load(preferencesFile);
@@ -209,6 +321,16 @@ restored.Dark = false; PreferencesStore.Save(preferencesFile, restored);
 Check(PreferencesStore.Load(preferencesFile).LastInputs == migrated.LastInputs, "theme changes preserve remembered paths");
 restored.LastInputs = new("", "", ""); PreferencesStore.Save(preferencesFile, restored);
 Check(PreferencesStore.Load(preferencesFile, Path.Combine(root, "ui")).LastInputs == restored.LastInputs, "explicitly cleared paths stay cleared");
+var oldBackup = Path.Combine(Path.GetDirectoryName(official)!, Path.GetFileNameWithoutExtension(official) + ".20261210-163537594.6dc2bb9a.pck.bkp");
+Data.Save(preferencesFile, new UserPreferences { Dark = true, LastInputs = new(oldBackup, custom, official) });
+var fixedSettings = PreferencesStore.Load(preferencesFile, Path.Combine(root, "ui"));
+Check(fixedSettings.LastInputs == new InputPaths(official + ".bkp", custom, official), "old dated backup in settings migrates to exact fixed name without changing other paths");
+PreferencesStore.Save(preferencesFile, fixedSettings);
+Check(PreferencesStore.Load(preferencesFile).LastInputs == fixedSettings.LastInputs, "fixed backup path survives preferences reload");
+fixedSettings.LastInputs = new(oldBackup, custom, official); PreferencesStore.Save(preferencesFile, fixedSettings);
+Check(PreferencesStore.Load(preferencesFile).LastInputs == fixedSettings.LastInputs, "later explicit selections are remembered exactly instead of being migrated again");
+var otherBackup = new InputPaths(Path.Combine(root, "another.20261210-163537594.6dc2bb9a.pck.bkp"), custom, official);
+Check(PreferencesStore.NormalizeBackup(otherBackup) == otherBackup, "migration does not rename an unrelated backup selected by the user");
 Data.Save(Path.Combine(root, "result.json"), new { Passed = passed, Result = result, Session = showcase.Directory, ApplySession = pendingInstall.Directory });
 Console.WriteLine($"RESULT PASS: {passed} assertions"); return 0;
 

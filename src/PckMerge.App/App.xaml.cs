@@ -18,7 +18,7 @@ public partial class App : Application
         base.OnStartup(e);
         try
         {
-            Preferences = PreferencesStore.Load(Settings, MergeService.DefaultRoot);
+            Preferences = PreferencesStore.Load(Settings);
             SetTheme(Preferences.Dark, false);
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
