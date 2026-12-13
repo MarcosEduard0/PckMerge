@@ -7,7 +7,7 @@ Aplicação Windows x64 independente para preservar personalizações de arquivo
 Requisitos: Windows x64, SDK .NET 10.0.403 (ou patch posterior compatível), Visual Studio com Desenvolvimento para desktop com C++ e Windows SDK. Para executar os binários desta distribuição, é necessário o Desktop Runtime .NET 10 x64.
 
 ```powershell
-Set-Location 'C:\Users\Marcos Eduardo\Desktop\PckMerge'
+Set-Location 'C:\Users\Marcos Eduardo\Desktop\Programas PW\Projetos\PckMerge'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Test
 ./artifacts/app/Release/PckMerge.exe
 ```
