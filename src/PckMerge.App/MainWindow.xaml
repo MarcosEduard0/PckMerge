@@ -1,9 +1,10 @@
 <Window x:Class="PckMerge.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="PckMerge — personalizações que acompanham o jogo"
+ Icon="/PckMerge;component/merge.ico"
  Width="1460" Height="940" MinWidth="1100" MinHeight="780" WindowStartupLocation="CenterScreen">
  <Grid Margin="22,16,22,12">
   <Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="134"/><RowDefinition Height="52"/>
-   <RowDefinition Height="42"/><RowDefinition Height="*"/><RowDefinition Height="48"/><RowDefinition Height="210"/><RowDefinition Height="38"/></Grid.RowDefinitions>
+   <RowDefinition Height="42"/><RowDefinition Height="*"/><RowDefinition Height="Auto" MinHeight="48"/><RowDefinition Height="210"/><RowDefinition Height="38"/></Grid.RowDefinitions>
   <DockPanel><StackPanel><TextBlock Text="PckMerge" FontSize="27" FontWeight="SemiBold"/>
    <TextBlock Text="Compare três versões. Preserve suas personalizações." Foreground="{DynamicResource MutedBrush}"/></StackPanel>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -67,16 +68,20 @@
     </StackPanel>
    </Grid>
   </Border>
-  <StackPanel Grid.Row="5" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding Ready}">
+  <WrapPanel Grid.Row="5" VerticalAlignment="Center" IsEnabled="{Binding Ready}">
    <TextBlock Text="Selecionado:" Margin="0,0,12,0" VerticalAlignment="Center"/>
    <Button Content="Manter novo" Tag="Official" Click="Resolve_Click"/><Button Content="Manter personalizado" Tag="Custom" Click="Resolve_Click"/>
+   <Button x:Name="MergeLinesButton" Content="Mesclar linhas" Click="MergeLines_Click" IsEnabled="False" AutomationProperties.AutomationId="MergeLines"
+    ToolTip="Combina mudanças compatíveis usando as linhas do original antigo como referência."/>
    <Button Content="Remover" Tag="Delete" Click="Resolve_Click"/><Button Content="Marcar pendente" Tag="Pending" Click="Resolve_Click"/>
    <Button Content="Importar correção…" Click="Import_Click"/><Button Content="Exportar três versões…" Click="Export_Click"/>
-  </StackPanel>
+  </WrapPanel>
   <Grid Grid.Row="6"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-   <DockPanel Margin="0,0,8,0"><TextBlock DockPanel.Dock="Top" Text="ORIGINAL ANTIGO" FontWeight="SemiBold" Margin="0,0,0,6"/><TextBox x:Name="BasePreview" Style="{StaticResource Preview}"/></DockPanel>
-   <DockPanel Grid.Column="1" Margin="0,0,8,0"><TextBlock DockPanel.Dock="Top" Text="PERSONALIZADO" FontWeight="SemiBold" Margin="0,0,0,6" Foreground="#3287EC"/><TextBox x:Name="CustomPreview" Style="{StaticResource Preview}"/></DockPanel>
-   <DockPanel Grid.Column="2"><TextBlock DockPanel.Dock="Top" Text="ORIGINAL NOVO" FontWeight="SemiBold" Margin="0,0,0,6" Foreground="#259A62"/><TextBox x:Name="OfficialPreview" Style="{StaticResource Preview}"/></DockPanel>
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+   <TextBlock x:Name="LineSummary" Grid.ColumnSpan="3" TextWrapping="Wrap" MaxHeight="58" Margin="0,0,0,6" Foreground="{DynamicResource MutedBrush}"/>
+   <DockPanel Grid.Row="1" Margin="0,0,8,0"><TextBlock DockPanel.Dock="Top" Text="ORIGINAL ANTIGO" FontWeight="SemiBold" Margin="0,0,0,6"/><TextBox x:Name="BasePreview" Style="{StaticResource Preview}"/></DockPanel>
+   <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,0,8,0"><TextBlock DockPanel.Dock="Top" Text="PERSONALIZADO" FontWeight="SemiBold" Margin="0,0,0,6" Foreground="#3287EC"/><TextBox x:Name="CustomPreview" Style="{StaticResource Preview}"/></DockPanel>
+   <DockPanel Grid.Row="1" Grid.Column="2"><TextBlock DockPanel.Dock="Top" Text="ORIGINAL NOVO" FontWeight="SemiBold" Margin="0,0,0,6" Foreground="#259A62"/><TextBox x:Name="OfficialPreview" Style="{StaticResource Preview}"/></DockPanel>
   </Grid>
   <DockPanel Grid.Row="7" Margin="0,8,0,0"><Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancelar" Click="Cancel_Click" IsEnabled="{Binding Busy}" Padding="10,2" MinHeight="25"/>
    <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Width="120" Height="5" Margin="10,0,15,0" IsIndeterminate="{Binding Busy}"/>

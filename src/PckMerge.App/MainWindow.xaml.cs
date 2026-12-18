@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     CancellationTokenSource? operation;
     CancellationTokenSource? preview;
     ICollectionView? view;
+    MergeItem? lineMergeCandidate;
     bool assigningInputs;
     bool inputsReady;
     readonly DispatcherTimer pathSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
@@ -97,6 +98,7 @@ public partial class MainWindow : Window
     {
         preview?.Cancel(); model.Session = null; Files.ItemsSource = null; view = null;
         BasePreview.Text = CustomPreview.Text = OfficialPreview.Text = "";
+        MergeLinesButton.IsEnabled = false; lineMergeCandidate = null; LineSummary.Text = "";
         EmptyHint.Visibility = Visibility.Visible;
     }
     async Task RestoreReference(CancellationToken ct)
@@ -146,9 +148,21 @@ public partial class MainWindow : Window
         item.Choice = Enum.Parse<Choice>((string)((Button)sender).Tag);
         model.Session.State = model.Session.Pending == 0 ? "Pronta para gerar" : "Conflitos pendentes";
         MergeService.Save(model.Session); view?.Refresh(); model.Refresh();
+        MergeLinesButton.IsEnabled = item.Conflict && lineMergeCandidate == item;
         model.Status = model.Session.Pending == 0 ? "Decisões salvas. Clique em Atualizar original para aplicar com backup automático." : "Decisão salva: " + item.Path;
         return Task.CompletedTask;
     });
+    async void MergeLines_Click(object sender, RoutedEventArgs e)
+    {
+        if (model.Session is not { } session || Files.SelectedItem is not MergeItem item) return;
+        await Run(async ct =>
+        {
+            await service.MergeLines(session, item, ct); view?.Refresh(); model.Refresh();
+            MergeLinesButton.IsEnabled = false;
+            model.Status = "Linhas mescladas e decisão salva: " + item.Path +
+                (session.Pending == 0 ? ". Clique em Atualizar original para aplicar com backup." : ". Resolva os demais arquivos pendentes.");
+        });
+    }
     async void Import_Click(object sender, RoutedEventArgs e)
     {
         if (model.Session is null || Files.SelectedItem is not MergeItem item) return;
@@ -177,6 +191,7 @@ public partial class MainWindow : Window
     async void Files_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         preview?.Cancel();
+        MergeLinesButton.IsEnabled = false; lineMergeCandidate = null; LineSummary.Text = "";
         if (model.Session is null || Files.SelectedItem is not MergeItem item)
         {
             BasePreview.Text = CustomPreview.Text = OfficialPreview.Text = ""; return;
@@ -193,6 +208,19 @@ public partial class MainWindow : Window
                 var file = await service.ReadVersion(session, package, selected, ct);
                 ct.ThrowIfCancellationRequested(); box.Text = file is null ? "Ausente nesta versão." : PreviewText(file);
             }
+            if (item.Base is not null && item.Custom is not null && item.Official is not null && item.Status != "Sem alteração")
+            {
+                var result = await service.CompareLines(session, item, ct);
+                ct.ThrowIfCancellationRequested();
+                if (model.Session != session || Files.SelectedItem != item) return;
+                static string Locations(IReadOnlyList<LineEdit> changes) => changes.Count == 0 ? "nenhuma" :
+                    string.Join(", ", changes.Take(8).Select(x => x.Location)) + (changes.Count > 8 ? $" (+{changes.Count - 8} trechos)" : "");
+                LineSummary.Text = result.CustomChanges.Count == 0 && result.OfficialChanges.Count == 0 ? result.Message :
+                    $"No original antigo — personalizado: {Locations(result.CustomChanges)}; jogo: {Locations(result.OfficialChanges)}. {result.Message}";
+                LineSummary.ToolTip = LineSummary.Text;
+                lineMergeCandidate = result.CanMerge ? item : null;
+                MergeLinesButton.IsEnabled = result.CanMerge && item.Conflict && !(item.Choice == Choice.Imported && item.MergedByLines);
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!ct.IsCancellationRequested) BasePreview.Text = CustomPreview.Text = OfficialPreview.Text = ex.Message; }
@@ -204,10 +232,15 @@ public partial class MainWindow : Window
         var bytes = File.ReadAllBytes(file);
         if (bytes.Length == 0) return "Arquivo vazio (0 bytes).";
         if (bytes.Length >= 2 && (bytes[0] == 0xff && bytes[1] == 0xfe || bytes[0] == 0xfe && bytes[1] == 0xff))
-            return (bytes[0] == 0xff ? Encoding.Unicode : Encoding.BigEndianUnicode).GetString(bytes, 2, bytes.Length - 2);
+            return NumberLines((bytes[0] == 0xff ? Encoding.Unicode : Encoding.BigEndianUnicode).GetString(bytes, 2, bytes.Length - 2));
         if (bytes.Contains((byte)0)) return $"Arquivo binário • {bytes.Length:N0} bytes\nUse Exportar três versões para analisar.";
-        try { return new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'); }
+        try { return NumberLines(new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF')); }
         catch (DecoderFallbackException) { return "Codificação diferente de UTF-8. Exporte para abrir em um editor com a codificação apropriada."; }
+    }
+    static string NumberLines(string text)
+    {
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        return string.Join(Environment.NewLine, lines.Select((line, index) => $"{index + 1,5}  {line}"));
     }
     void Cancel_Click(object sender, RoutedEventArgs e) => operation?.Cancel();
     void Theme_Click(object sender, RoutedEventArgs e) { var app = (App)Application.Current; app.SetTheme(!app.Dark); UpdateThemeCaption(); }

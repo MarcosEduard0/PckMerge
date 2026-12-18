@@ -20,7 +20,7 @@ Preserve a separação UI/regras/persistência/interop. Rotinas PCK não devem s
 - A DLL recebe cópias de trabalho; o worker executa uma operação por vez. Carregue a DLL privada por caminho do worker e confira sua proveniência.
 - Atualizar original gera/valida antes de substituir. Mantenha backup fixo `arquivo.pck.bkp`, referência limpa e personalizada, trava por PCK e recuperação da transação. Repetição na mesma versão não deve transformar o backup limpo em personalizado.
 - Caminhos selecionados persistem; registros internos não substituem silenciosamente a escolha. Preserve referências em `%LOCALAPPDATA%/PckMerge/` e dados antigos.
-- Limites atuais: entrada de 256 MiB, geração de PCK único com orçamento de 1,5 GiB; escrita multipartes/pacote vazio bloqueada. XML tem prévia textual, sem merge estrutural automático. Não amplie esses limites sem validar o motor.
+- Limites atuais: entrada de 256 MiB, geração de PCK único com orçamento de 1,5 GiB; escrita multipartes/pacote vazio bloqueada. Textos têm prévia numerada e merge opcional por linhas (1 MiB/versão, 100 mil linhas, complexidade limitada, UTF-8/UTF-16 com codificação/BOM iguais); trechos sobrepostos diferentes permanecem pendentes. XML não tem merge estrutural automático. Não amplie esses limites sem validar o motor.
 - Cancelamento antes da substituição preserva destino; após a troca, conferência/persistência precisam concluir ou recuperar. Não remova as verificações de destino alterado desde a comparação.
 
 ## Compilar e testar

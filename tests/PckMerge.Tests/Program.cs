@@ -16,6 +16,7 @@ async Task Throws(Func<Task> action, string name)
 }
 Entry E(string text, string path = "a.cfg") => new(path, Encoding.UTF8.GetByteCount(text), Data.Hash(Encoding.UTF8.GetBytes(text)));
 Package P(Entry? entry) => new() { Entries = entry is null ? [] : [entry] };
+TextLineMergeTests.Run(Check);
 
 // Exhaustive absence/content combinations; zero length is distinct from absence.
 Entry?[] values = [null, E(""), E("base"), E("mine"), E("new")];
@@ -331,6 +332,32 @@ fixedSettings.LastInputs = new(oldBackup, custom, official); PreferencesStore.Sa
 Check(PreferencesStore.Load(preferencesFile).LastInputs == fixedSettings.LastInputs, "later explicit selections are remembered exactly instead of being migrated again");
 var otherBackup = new InputPaths(Path.Combine(root, "another.20261210-163537594.6dc2bb9a.pck.bkp"), custom, official);
 Check(PreferencesStore.NormalizeBackup(otherBackup) == otherBackup, "migration does not rename an unrelated backup selected by the user");
+// End-to-end line merge: persisted bytes must survive reload and native package generation.
+var lineBase = Create("line-base", new() { ["ingame.stf"] = B("a\r\nb\r\nc\r\nd\r\n"), ["conflict.xml"] = B("a\nb\n") });
+var lineCustom = Create("line-custom", new() { ["ingame.stf"] = B("intro\r\na\r\nb\r\nc\r\nd\r\n"), ["conflict.xml"] = B("A\nb\n") });
+var lineOfficial = Create("line-official", new() { ["ingame.stf"] = B("a\r\nb\r\nC\r\nd\r\n"), ["conflict.xml"] = B("other\nb\n") });
+var lineSession = await service.Analyze(lineBase, lineCustom, lineOfficial, sessionsRoot: Path.Combine(root, "line-sessions"));
+var lineItem = lineSession.Items.Single(x => x.Path.EndsWith("ingame.stf"));
+Check((await service.CompareLines(lineSession, lineItem)).CanMerge && lineSession.Pending == 2, "line analysis offers merge without resolving automatically");
+await service.MergeLines(lineSession, lineItem);
+Check(lineItem.Decision == "Mesclado por linhas" && lineSession.Pending == 1, "line merge resolves only the selected file");
+var overlapping = lineSession.Items.Single(x => x.Path.EndsWith("conflict.xml"));
+await Throws(() => service.MergeLines(lineSession, overlapping), "overlapping edits block line merge");
+Check(overlapping.Choice == Choice.Pending, "failed merge preserves pending decision");
+overlapping.Choice = Choice.Official; MergeService.Save(lineSession);
+lineSession = MergeService.Load(Path.Combine(lineSession.Directory, "session.json"));
+lineItem = lineSession.Items.Single(x => x.Path.EndsWith("ingame.stf"));
+Check(lineItem.MergedByLines && lineItem.Decision == "Mesclado por linhas", "line merge decision survives restart");
+var lineOutput = await service.Generate(lineSession, Path.Combine(root, "line-output"));
+var lineVerified = await service.Analyze(lineBase, lineCustom, lineOutput, sessionsRoot: Path.Combine(root, "line-verified"));
+var lineBytes = await service.ReadVersion(lineVerified, lineVerified.Official, lineItem.Path);
+Check(lineBytes is not null && (await File.ReadAllBytesAsync(lineBytes)).SequenceEqual(B("intro\r\na\r\nb\r\nC\r\nd\r\n")),
+    "native PCK contains exact merged bytes from both versions");
+var mergedCopy = lineItem.ImportedPath!;
+await File.AppendAllTextAsync(mergedCopy, "tamper");
+await Throws(() => service.Generate(lineSession, Path.Combine(root, "line-tampered")), "altered merged bytes block native generation");
+await MergeService.Import(lineSession, lineItem, imported);
+Check(!lineItem.MergedByLines && lineItem.Decision == "Arquivo importado", "manual import replaces merged decision correctly");
 Data.Save(Path.Combine(root, "result.json"), new { Passed = passed, Result = result, Session = showcase.Directory, ApplySession = pendingInstall.Directory });
 Console.WriteLine($"RESULT PASS: {passed} assertions"); return 0;
 

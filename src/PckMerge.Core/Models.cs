@@ -26,6 +26,7 @@ public sealed class MergeItem
     public Choice Choice { get; set; }
     public Entry? Imported { get; set; }
     public string? ImportedPath { get; set; }
+    public bool MergedByLines { get; set; }
     [JsonIgnore] public Entry? Expected => Choice switch
     {
         Choice.Official => Official, Choice.Custom => Custom, Choice.Imported => Imported ?? throw new InvalidDataException("Correção importada ausente: " + Path),
@@ -35,7 +36,7 @@ public sealed class MergeItem
     {
         Choice.Pending => "Pendente", Choice.Official => Official is null ? "Remover (jogo)" : "Original novo",
         Choice.Custom => Custom is null ? "Remover (personalizado)" : "Personalizado",
-        Choice.Delete => "Remover", Choice.Imported => "Arquivo importado", _ => ""
+        Choice.Delete => "Remover", Choice.Imported => MergedByLines ? "Mesclado por linhas" : "Arquivo importado", _ => ""
     };
 }
 public sealed class Session

@@ -2,8 +2,10 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><UseWPF>true</UseWPF>
     <AssemblyName>PckMerge</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../merge.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="../../merge.ico" Link="merge.ico" />
     <ProjectReference Include="../PckMerge.Infrastructure/PckMerge.Infrastructure.csproj" />
     <ProjectReference Include="../PckMerge.Worker/PckMerge.Worker.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>

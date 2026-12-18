@@ -30,11 +30,15 @@ Abra **a pasta PckMerge** em Arquivo > Abrir Pasta. Em Executar e Depurar, escol
 
 1. No primeiro uso de um PCK, selecione o original antigo, o personalizado e o original novo, ainda sem suas alterações. Os caminhos escolhidos permanecem na tela e são lembrados ao reabrir. As partes `.pkx`, `.pkx1` etc. devem acompanhar cada `.pck`.
 2. Clique em **Comparar pacotes**. A aplicação copia as entradas, calcula SHA-256 do conteúdo descompactado e classifica cada caminho. Data, offset e taxa de compressão não determinam igualdade.
-3. Filtre os conflitos. Selecione uma linha para visualizar as três versões. Escolha qual manter, remova explicitamente, exporte as versões ou importe uma correção. As decisões são salvas automaticamente.
+3. Filtre os conflitos. Selecione um arquivo para visualizar as três versões com números de linha e um resumo dos trechos alterados em relação ao original antigo. Quando as mudanças forem compatíveis, use **Mesclar linhas**. Também pode escolher qual versão manter, remover, exportar as versões ou importar uma correção. As decisões são salvas automaticamente.
 4. Com zero pendências, clique em **Atualizar original**. Esse clique inicia diretamente a mesclagem, sem seletor de pasta nem confirmação adicional. O resultado é gerado e validado antes de substituir **Original novo**. O backup fica sempre no mesmo caminho: por exemplo, `interfaces.pck.bkp`.
 5. Na próxima atualização do jogo, abra o aplicativo e clique em **Comparar pacotes**. A referência limpa e o personalizado anterior já estarão selecionados. Não é necessário abrir, criar ou escolher sessões. Se quiser mudar as personalizações, selecione outro PCK no campo Personalizado.
 
 Não é possível deduzir um original antigo que nunca foi salvo. O primeiro ciclo exige os três arquivos ou uma referência original confiável já disponível.
+
+**Mesclar linhas:** compara o personalizado e o original novo contra o original antigo. Por exemplo, uma personalização na linha 20 e uma atualização do jogo na linha 80 podem ser combinadas. Inserções e remoções são alinhadas pelo conteúdo; a numeração atual de cada versão pode ser diferente. O resumo indica os trechos na numeração do original antigo; uma inserção é indicada pela linha após a qual ocorre. Alterações idênticas são incluídas uma vez. Alterações diferentes no mesmo trecho, ou inserções no limite de um trecho alterado pela outra versão, exigem revisão manual. O botão salva a decisão **Mesclado por linhas**; a atualização do PCK só acontece ao clicar em **Atualizar original**.
+
+A mesclagem por linhas exige o arquivo nas três versões, texto UTF-8 ou UTF-16 com BOM (UTF-8 também pode ser sem BOM), e a mesma codificação/BOM em todas elas. Preserva acentos, BOM, quebras de linha e ausência de quebra final. Limites: 1 MiB por versão, 100 mil linhas e orçamento de complexidade para a comparação; diferenças extensas ficam para revisão manual. A análise é textual: não valida relações entre mensagens STF nem a estrutura de XML.
 
 Existe uma única referência ativa por caminho de PCK em `%LOCALAPPDATA%/PckMerge/references/<identificador>/reference.json`. Ela guarda o original limpo e o último personalizado, independentemente do arquivo que o atualizador do jogo substitui. Uma comparação pendente é restaurada ao reabrir o programa, desde que o destino ainda corresponda à análise. Os botões de sessões foram removidos.
 
@@ -56,7 +60,7 @@ O tema e os últimos caminhos continuam em `%LOCALAPPDATA%/PckMerge/settings.jso
 - Limite por entrada: **256 MiB**. O motor atual não oferece leitura incremental com offset.
 - A geração está habilitada para **PCK único** com orçamento conservador de **1,5 GiB** (tamanho do pacote oficial mais conteúdo final descompactado). Pacotes vazios e escrita multipartes ficam bloqueados até homologação adicional. A leitura multipartes é encaminhada ao motor existente, sem promessa de compatibilidade com todas as variantes.
 - Caminhos inseguros, duplicados, colisões de maiúsculas/minúsculas e conflitos arquivo/pasta são rejeitados. Renomeações são remoção + adição.
-- XML: visualização textual de UTF-8/UTF-16 e resolução por arquivo. Não há mesclagem estrutural automática. Binários podem ser escolhidos, exportados e substituídos por importação; não são exibidos como texto.
+- XML/STF e outros textos UTF-8/UTF-16: prévia numerada e mesclagem opcional de linhas compatíveis. Não há mesclagem estrutural automática. Binários podem ser escolhidos, exportados e substituídos por importação; não são exibidos como texto.
 - A prévia limita texto a 1 MiB; isso não altera os bytes exportados ou os hashes. As áreas de trabalho são limitadas e reutilizadas. Uma trava por PCK impede operações concorrentes, e comparações antigas de outra janela não podem atualizar o destino. Referências de PCKs diferentes permanecem independentes.
 - Testes usam pacotes sintéticos. Compatibilidade com o `interface.pck` real de cada distribuição do jogo ainda precisa de homologação. Falhas do parser nativo são isoladas no worker, sem transformar o parser legado em um sandbox de segurança.
 

@@ -245,6 +245,35 @@ public sealed class MergeService(WorkerClient worker)
         if (await Data.HashFile(output, ct) != entry.Sha256) throw new InvalidDataException("A versão exportada diverge do catálogo.");
         return output;
     }
+    public async Task<TextMergeResult> CompareLines(Session session, MergeItem item, CancellationToken ct = default)
+    {
+        if (item.Base is null || item.Custom is null || item.Official is null)
+            return new(null, "A mesclagem por linhas exige o arquivo presente nas três versões.", [], []);
+        if (new[] { item.Base, item.Custom, item.Official }.Any(x => x.Size > TextLineMerge.MaxBytes))
+            return new(null, "Mesclagem por linhas limitada a 1 MiB por versão. Exporte para revisão manual.", [], []);
+        var versions = new List<byte[]>();
+        foreach (var package in new[] { session.Base, session.Custom, session.Official })
+        {
+            var file = await ReadVersion(session, package, item.Path, ct)
+                ?? throw new InvalidDataException("Versão ausente: " + item.Path);
+            versions.Add(await File.ReadAllBytesAsync(file, ct));
+        }
+        return await Task.Run(() => TextLineMerge.Compare(versions[0], versions[1], versions[2], ct), ct);
+    }
+    public async Task MergeLines(Session session, MergeItem item, CancellationToken ct = default)
+    {
+        if (!session.Items.Contains(item)) throw new InvalidDataException("O arquivo não pertence à comparação aberta.");
+        var result = await CompareLines(session, item, ct);
+        if (result.Content is null) throw new InvalidOperationException(result.Message);
+        var folder = Path.Combine(session.Directory, "imports"); Directory.CreateDirectory(folder);
+        var target = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".bin");
+        await File.WriteAllBytesAsync(target, result.Content, ct);
+        ct.ThrowIfCancellationRequested();
+        item.Imported = new(item.Path, result.Content.Length, Data.Hash(result.Content));
+        item.ImportedPath = target; item.Choice = Choice.Imported; item.MergedByLines = true;
+        session.State = session.Pending == 0 ? "Pronta para gerar" : "Conflitos pendentes";
+        Save(session);
+    }
     public static async Task Import(Session session, MergeItem item, string path, CancellationToken ct = default)
     {
         if (new FileInfo(path).Length > 256L * 1024 * 1024) throw new IOException("O limite por arquivo é 256 MiB.");
@@ -253,7 +282,7 @@ public sealed class MergeService(WorkerClient worker)
         await using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         await using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write)) await input.CopyToAsync(output, ct);
         item.Imported = new(item.Path, new FileInfo(target).Length, await Data.HashFile(target, ct));
-        item.ImportedPath = target; item.Choice = Choice.Imported; Save(session);
+        item.ImportedPath = target; item.Choice = Choice.Imported; item.MergedByLines = false; Save(session);
     }
 }
 public sealed record NextCycle(string Baseline, string Custom, string SessionId);
